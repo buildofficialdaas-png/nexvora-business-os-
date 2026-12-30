@@ -1,0 +1,6 @@
+{
+  "name": "NEXVORA — Multi-Tenant Business Operating System",
+  "description": "Enterprise multi-tenant SaaS business operating system with adaptive industry workspaces, strict RBAC, subscription lifecycle governance, and audit compliance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

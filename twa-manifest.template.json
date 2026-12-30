@@ -1,0 +1,34 @@
+{
+  "packageId": "in.nexvora.app",
+  "host": "YOUR_PRODUCTION_DOMAIN_HERE",
+  "name": "Nexvora — Business Operating System",
+  "launcherName": "Nexvora",
+  "themeColor": "#090d16",
+  "navigationColor": "#090d16",
+  "navigationColorDark": "#090d16",
+  "navigationDividerColor": "#090d16",
+  "navigationDividerColorDark": "#090d16",
+  "backgroundColor": "#090d16",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://YOUR_PRODUCTION_DOMAIN_HERE/pwa-512x512.png",
+  "maskableIconUrl": "https://YOUR_PRODUCTION_DOMAIN_HERE/pwa-maskable-512x512.png",
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "signingKey": {
+    "path": "./nexvora-release-key.keystore",
+    "alias": "nexvora"
+  },
+  "splashScreenFadeOutDuration": 300,
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "features": {
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  }
+}

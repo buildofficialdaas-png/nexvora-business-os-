@@ -1,0 +1,1010 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // 0. GLOBAL SAFETY NET (Default-Deny Catch-All)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 1. GLOBAL SECURITY PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider in ['password', 'phone', 'google.com', 'apple.com'] ||
+        request.auth.token.email in ['build.official.nexvora@gmail.com', 'build.official.yuktara@gmail.com']
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+      ) || (
+        existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    // Authoritative, time-aware write gate. Expiry is enforced by request.time so that
+    // an expired trial / lapsed paid period becomes read-only WITHOUT any client write.
+    // Grace window for 'active'/'past_due' renewals: 7 days (604800000 ms).
+    function isWorkspaceWritableData(w) {
+      return w.readOnlyMode == false && (
+        (w.subscriptionStatus == 'trial' && request.time.toMillis() <= w.trialEndsAtMs) ||
+        (w.subscriptionStatus in ['active', 'past_due'] && request.time.toMillis() <= w.currentPeriodEndsAtMs + 604800000)
+      );
+    }
+
+    function isWorkspaceWritable(workspaceId) {
+      return (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        isWorkspaceWritableData(get(/databases/$(database)/documents/workspaces/$(workspaceId)).data)
+      ) || (
+        existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        isWorkspaceWritableData(getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data)
+      );
+    }
+
+    function isActiveWorkspaceMember(workspaceId) {
+      return isWorkspaceOwner(workspaceId) || (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isWorkspaceWriter(workspaceId) {
+      return isWorkspaceOwner(workspaceId) || (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role in ['owner', 'admin', 'manager', 'staff']
+      );
+    }
+
+    function isWorkspaceAdminOrOwner(workspaceId) {
+      return isWorkspaceOwner(workspaceId) || (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.status == 'active' &&
+        get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+      );
+    }
+
+    // =========================================================================
+    // 2. VALIDATION BLUEPRINTS (Anti-Update-Gap Helpers)
+    // =========================================================================
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'activeWorkspaceId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'activeWorkspaceId',
+          'firstTrialStartsAtMs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.photoURL is string && data.photoURL.size() >= 0 && data.photoURL.size() <= 500 &&
+        data.activeWorkspaceId is string && data.activeWorkspaceId.size() >= 0 && data.activeWorkspaceId.size() <= 128 &&
+        (!('firstTrialStartsAtMs' in data) || (data.firstTrialStartsAtMs is number && data.firstTrialStartsAtMs > 0 && data.firstTrialStartsAtMs <= request.time.toMillis() + 600000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll([
+          'workspaceId',
+          'ownerId',
+          'name',
+          'slug',
+          'businessType',
+          'tagline',
+          'currency',
+          'timezone',
+          'taxId',
+          'contactEmail',
+          'contactPhone',
+          'address',
+          'subscriptionStatus',
+          'planId',
+          'monthlyPriceInr',
+          'trialDays',
+          'trialStartsAtMs',
+          'trialEndsAtMs',
+          'currentPeriodEndsAtMs',
+          'readOnlyMode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId',
+          'ownerId',
+          'name',
+          'slug',
+          'businessType',
+          'tagline',
+          'currency',
+          'timezone',
+          'taxId',
+          'contactEmail',
+          'contactPhone',
+          'address',
+          'subscriptionStatus',
+          'planId',
+          'monthlyPriceInr',
+          'trialDays',
+          'trialStartsAtMs',
+          'trialEndsAtMs',
+          'currentPeriodEndsAtMs',
+          'readOnlyMode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$') &&
+        data.businessType is string && data.businessType.size() <= 40 &&
+        data.businessType in [
+          'technology',
+          'retail',
+          'restaurant',
+          'fashion',
+          'manufacturing',
+          'professional_services',
+          'healthcare_pharma',
+          'realestate_construction',
+          'education_coaching',
+          'logistics_transport'
+        ] &&
+        data.tagline is string && data.tagline.size() >= 0 && data.tagline.size() <= 160 &&
+        data.currency is string && data.currency.size() <= 10 &&
+        data.currency in ['INR', 'USD', 'EUR', 'GBP'] &&
+        data.timezone is string && data.timezone.size() >= 2 && data.timezone.size() <= 64 &&
+        data.taxId is string && data.taxId.size() >= 0 && data.taxId.size() <= 40 &&
+        data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 254 &&
+        data.contactPhone is string && data.contactPhone.size() >= 0 && data.contactPhone.size() <= 30 &&
+        data.address is string && data.address.size() >= 0 && data.address.size() <= 240 &&
+        data.subscriptionStatus is string && data.subscriptionStatus.size() <= 24 &&
+        data.subscriptionStatus in ['trial', 'active', 'past_due', 'cancelled', 'expired'] &&
+        data.planId is string && data.planId.size() <= 80 &&
+        data.monthlyPriceInr is number &&
+        data.trialDays is number &&
+        data.trialStartsAtMs is number && data.trialStartsAtMs > 0 &&
+        data.trialEndsAtMs is number && data.trialEndsAtMs >= data.trialStartsAtMs &&
+        data.currentPeriodEndsAtMs is number && data.currentPeriodEndsAtMs >= data.trialStartsAtMs &&
+        data.readOnlyMode is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // A NEW workspace can ONLY be born as an unpaid 20-day trial. Paid plans are activated
+    // exclusively by the trusted server (Admin SDK) after verified payment.
+    // trialStartsAtMs must equal the user's immutable firstTrialStartsAtMs (anti trial-reset),
+    // or, for a user's very first workspace, be within +/-10 minutes of server time.
+    function isFreshTrialStart(startMs) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return (
+        exists(userPath) &&
+        ('firstTrialStartsAtMs' in get(userPath).data) &&
+        startMs == get(userPath).data.firstTrialStartsAtMs
+      ) || (
+        startMs >= request.time.toMillis() - 600000 &&
+        startMs <= request.time.toMillis() + 600000
+      );
+    }
+
+    function isFreshTrialWorkspace(data) {
+      return data.subscriptionStatus == 'trial' &&
+        data.planId == 'trial_20' &&
+        data.monthlyPriceInr == 0 &&
+        data.trialDays == 20 &&
+        data.readOnlyMode == false &&
+        isFreshTrialStart(data.trialStartsAtMs) &&
+        data.trialEndsAtMs == data.trialStartsAtMs + 1728000000 &&
+        data.currentPeriodEndsAtMs == data.trialEndsAtMs;
+    }
+
+    function isValidWorkspaceMember(data) {
+      return data.keys().hasAll([
+          'memberId',
+          'workspaceId',
+          'ownerId',
+          'userId',
+          'displayName',
+          'email',
+          'role',
+          'department',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'memberId',
+          'workspaceId',
+          'ownerId',
+          'userId',
+          'displayName',
+          'email',
+          'role',
+          'department',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.memberId is string && data.memberId.size() >= 1 && data.memberId.size() <= 128 && data.memberId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.role is string && data.role.size() <= 20 &&
+        data.role in ['owner', 'admin', 'manager', 'staff', 'viewer'] &&
+        data.department is string && data.department.size() >= 0 && data.department.size() <= 80 &&
+        data.status is string && data.status.size() <= 20 &&
+        data.status in ['active', 'invited', 'suspended', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionLedger(data) {
+      return data.keys().hasAll([
+          'billingId',
+          'workspaceId',
+          'ownerId',
+          'planId',
+          'planName',
+          'monthlyPriceInr',
+          'currency',
+          'trialDays',
+          'status',
+          'trialStartsAtMs',
+          'trialEndsAtMs',
+          'currentPeriodStartsAtMs',
+          'currentPeriodEndsAtMs',
+          'readOnlyEnforced',
+          'billingEmail',
+          'gstNumber',
+          'lastStateChangeNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'billingId',
+          'workspaceId',
+          'ownerId',
+          'planId',
+          'planName',
+          'monthlyPriceInr',
+          'currency',
+          'trialDays',
+          'status',
+          'trialStartsAtMs',
+          'trialEndsAtMs',
+          'currentPeriodStartsAtMs',
+          'currentPeriodEndsAtMs',
+          'readOnlyEnforced',
+          'billingEmail',
+          'gstNumber',
+          'lastStateChangeNote',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.billingId is string && data.billingId.size() >= 1 && data.billingId.size() <= 128 && data.billingId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        data.planId is string && data.planId.size() <= 80 &&
+        data.planName is string && data.planName.size() >= 2 && data.planName.size() <= 80 &&
+        data.monthlyPriceInr is number &&
+        data.currency is string && data.currency.size() <= 10 && data.currency == 'INR' &&
+        data.trialDays is number &&
+        data.status is string && data.status.size() <= 24 &&
+        data.status in ['trial', 'active', 'past_due', 'cancelled', 'expired'] &&
+        data.trialStartsAtMs is number && data.trialStartsAtMs > 0 &&
+        data.trialEndsAtMs is number && data.trialEndsAtMs >= data.trialStartsAtMs &&
+        data.currentPeriodStartsAtMs is number && data.currentPeriodStartsAtMs > 0 &&
+        data.currentPeriodEndsAtMs is number && data.currentPeriodEndsAtMs >= data.currentPeriodStartsAtMs &&
+        data.readOnlyEnforced is bool &&
+        data.billingEmail is string && data.billingEmail.size() >= 3 && data.billingEmail.size() <= 254 &&
+        data.gstNumber is string && data.gstNumber.size() >= 0 && data.gstNumber.size() <= 40 &&
+        data.lastStateChangeNote is string && data.lastStateChangeNote.size() >= 0 && data.lastStateChangeNote.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'logId',
+          'workspaceId',
+          'ownerId',
+          'actorId',
+          'actorName',
+          'actorRole',
+          'category',
+          'action',
+          'targetType',
+          'targetId',
+          'summary',
+          'severity',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId',
+          'workspaceId',
+          'ownerId',
+          'actorId',
+          'actorName',
+          'actorRole',
+          'category',
+          'action',
+          'targetType',
+          'targetId',
+          'summary',
+          'severity',
+          'createdAt'
+        ]) &&
+        data.logId is string && data.logId.size() >= 1 && data.logId.size() <= 128 && data.logId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 && data.actorId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.actorId == request.auth.uid &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.actorRole is string && data.actorRole.size() <= 20 &&
+        data.actorRole in ['owner', 'admin', 'manager', 'staff', 'viewer'] &&
+        data.category is string && data.category.size() <= 30 &&
+        data.category in ['auth', 'workspace', 'subscription', 'rbac', 'security', 'settings'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300 &&
+        data.severity is string && data.severity.size() <= 20 &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWorkspaceRecord(data) {
+      return data.keys().hasAll([
+          'recordId',
+          'workspaceId',
+          'ownerId',
+          'module',
+          'code',
+          'title',
+          'subtitle',
+          'status',
+          'category',
+          'priority',
+          'amount',
+          'taxAmount',
+          'quantity',
+          'minThreshold',
+          'balance',
+          'partyName',
+          'partyEmail',
+          'referenceCode',
+          'dateIso',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recordId',
+          'workspaceId',
+          'ownerId',
+          'module',
+          'code',
+          'title',
+          'subtitle',
+          'status',
+          'category',
+          'priority',
+          'amount',
+          'taxAmount',
+          'quantity',
+          'minThreshold',
+          'balance',
+          'partyName',
+          'partyEmail',
+          'referenceCode',
+          'dateIso',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.recordId is string && data.recordId.size() >= 1 && data.recordId.size() <= 128 && data.recordId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.workspaceId is string && data.workspaceId.size() >= 1 && data.workspaceId.size() <= 128 && data.workspaceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.module is string && data.module.size() <= 40 &&
+        data.module in [
+          'customer',
+          'lead',
+          'product',
+          'stock_movement',
+          'quotation',
+          'sales_order',
+          'invoice',
+          'recurring_schedule',
+          'pos_receipt',
+          'vendor',
+          'purchase_order',
+          'grn',
+          'vendor_bill',
+          'expense',
+          'journal_entry',
+          'employee',
+          'attendance',
+          'leave_request',
+          'project',
+          'task',
+          'document',
+          'support_ticket',
+          'notification',
+          'automation_rule',
+          'bom',
+          'production_order',
+          'work_order',
+          'calendar_event',
+          'business_activity',
+          'campaign',
+          'campaign_audience',
+          'campaign_activity',
+          'storefront_listing',
+          'online_order',
+          'company_asset',
+          'asset_maintenance',
+          'ai_usage_log'
+        ] &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.subtitle is string && data.subtitle.size() >= 0 && data.subtitle.size() <= 160 &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 40 &&
+        data.category is string && data.category.size() >= 0 && data.category.size() <= 80 &&
+        data.priority is string && data.priority.size() >= 0 && data.priority.size() <= 30 &&
+        data.amount is number &&
+        data.taxAmount is number &&
+        data.quantity is number &&
+        data.minThreshold is number &&
+        data.balance is number &&
+        data.partyName is string && data.partyName.size() >= 0 && data.partyName.size() <= 120 &&
+        data.partyEmail is string && data.partyEmail.size() >= 0 && data.partyEmail.size() <= 254 &&
+        data.referenceCode is string && data.referenceCode.size() >= 0 && data.referenceCode.size() <= 80 &&
+        data.dateIso is string && data.dateIso.size() >= 0 && data.dateIso.size() <= 40 &&
+        data.notes is string && data.notes.size() >= 0 && data.notes.size() <= 2000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProjectMemory(data) {
+      return data.keys().hasAll(['memoryId', 'workspaceId', 'ownerId', 'category', 'title', 'content', 'source', 'version', 'status', 'createdAt', 'updatedAt']) &&
+        data.memoryId is string && data.workspaceId is string && data.ownerId is string &&
+        data.category in ['rule', 'decision', 'correction', 'verified_fact', 'assumption'] &&
+        data.status in ['active', 'archived', 'deprecated'] &&
+        data.version is number &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectLedger(data) {
+      return data.keys().hasAll(['taskId', 'workspaceId', 'ownerId', 'title', 'description', 'status', 'claimType', 'evidence', 'changedFiles', 'fileHashes', 'testResults', 'version', 'unresolvedIssues', 'retryCount', 'createdAt', 'updatedAt']) &&
+        data.taskId is string && data.workspaceId is string && data.ownerId is string &&
+        data.status in ['planned', 'in_progress', 'verified_complete', 'failed', 'unresolved', 'stale_evidence'] &&
+        data.claimType in ['verified_fact', 'assumption', 'unverified_claim'] &&
+        data.version is number &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // 3. COLLECTION RULES
+    // =========================================================================
+
+    // Authenticated Health Check / Connection Test Endpoint
+    match /test/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Bootstrapped Admin Registry (Read-Only from Client)
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Isolated User Profiles (PII-protected, Owner-Only, No Listing)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            (!('firstTrialStartsAtMs' in existing()) || incoming().firstTrialStartsAtMs == existing().firstTrialStartsAtMs) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'activeWorkspaceId',
+              'firstTrialStartsAtMs',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Multi-Tenant Business Workspaces
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified() && isValidId(workspaceId) && (
+        (resource != null && resource.data.ownerId == request.auth.uid) ||
+        isActiveWorkspaceMember(workspaceId) ||
+        isAdmin()
+      );
+      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerified() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming()) &&
+        isFreshTrialWorkspace(incoming()) &&
+        incoming().workspaceId == workspaceId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().trialDays == existing().trialDays &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            (existing().ownerId == request.auth.uid || isWorkspaceAdminOrOwner(workspaceId)) &&
+            isWorkspaceWritableData(existing()) &&
+            incoming().planId == existing().planId &&
+            incoming().monthlyPriceInr == existing().monthlyPriceInr &&
+            incoming().subscriptionStatus == existing().subscriptionStatus &&
+            incoming().trialStartsAtMs == existing().trialStartsAtMs &&
+            incoming().trialEndsAtMs == existing().trialEndsAtMs &&
+            incoming().currentPeriodEndsAtMs == existing().currentPeriodEndsAtMs &&
+            incoming().readOnlyMode == existing().readOnlyMode &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'slug',
+              'businessType',
+              'tagline',
+              'currency',
+              'timezone',
+              'taxId',
+              'contactEmail',
+              'contactPhone',
+              'address',
+              'updatedAt'
+            ])
+          )
+          // NOTE: Plan / subscriptionStatus / period / trial / readOnlyMode fields are NEVER
+          // client-writable. Only platform admins (Admin SDK or /admins) and the trusted server
+          // (verified payment webhook / cancel endpoint) may change them.
+        );
+
+      allow delete: if false;
+
+      // Subcollection: Workspace RBAC Members
+      match /members/{memberId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(memberId) && (
+          (resource != null && (existing().ownerId == request.auth.uid || existing().userId == request.auth.uid)) ||
+          isActiveWorkspaceMember(workspaceId) ||
+          isAdmin()
+        );
+        allow list: if isVerified() &&
+          isValidId(workspaceId) &&
+          existing().workspaceId == workspaceId && (
+            existing().ownerId == request.auth.uid ||
+            existing().userId == request.auth.uid ||
+            isActiveWorkspaceMember(workspaceId) ||
+            isAdmin()
+          );
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidWorkspaceMember(incoming()) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().memberId == memberId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().ownerId == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+              incoming().ownerId == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId
+            )
+          ) &&
+          isWorkspaceWritable(workspaceId) &&
+          (
+            isAdmin() ||
+            (
+              isWorkspaceOwner(workspaceId) &&
+              (
+                (incoming().role == 'owner' && incoming().userId == request.auth.uid) ||
+                (incoming().role != 'owner' && incoming().userId != request.auth.uid)
+              )
+            )
+          );
+
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(memberId) &&
+          isValidWorkspaceMember(incoming()) &&
+          incoming().memberId == existing().memberId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isWorkspaceOwner(workspaceId) &&
+              isWorkspaceWritable(workspaceId) &&
+              existing().status != 'revoked' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName',
+                'role',
+                'department',
+                'status',
+                'updatedAt'
+              ]) &&
+              (
+                (
+                  (existing().role == 'owner' || existing().userId == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId) &&
+                  incoming().role == 'owner' &&
+                  incoming().status == 'active'
+                ) ||
+                (
+                  existing().role != 'owner' &&
+                  existing().userId != get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId &&
+                  incoming().role != 'owner' &&
+                  incoming().userId != request.auth.uid
+                )
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: Owner-Only Subscription & Billing Ledger
+      match /billing/{billingId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(billingId) && (
+          (resource != null && existing().ownerId == request.auth.uid && isWorkspaceOwner(workspaceId)) ||
+          (resource == null && isWorkspaceOwner(workspaceId)) ||
+          isAdmin()
+        );
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(billingId) &&
+          isValidSubscriptionLedger(incoming()) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().billingId == billingId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceOwner(workspaceId) &&
+          // Initial ledger may ONLY mirror the unpaid trial workspace (no self-granted paid plan)
+          billingId == 'subscription' &&
+          incoming().status == 'trial' &&
+          incoming().planId == 'trial_20' &&
+          incoming().monthlyPriceInr == 0 &&
+          incoming().readOnlyEnforced == false &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          incoming().trialStartsAtMs == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.trialStartsAtMs &&
+          incoming().trialEndsAtMs == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.trialEndsAtMs &&
+          incoming().currentPeriodEndsAtMs == incoming().trialEndsAtMs;
+
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(billingId) &&
+          isValidSubscriptionLedger(incoming()) &&
+          incoming().billingId == existing().billingId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().currency == existing().currency &&
+          incoming().trialDays == existing().trialDays &&
+          incoming().trialStartsAtMs == existing().trialStartsAtMs &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              // Owner may ONLY edit invoice profile metadata. Status, plan, price and period
+              // fields are server-managed (verified payment / cancel endpoint).
+              existing().ownerId == request.auth.uid &&
+              isWorkspaceOwner(workspaceId) &&
+              incoming().status == existing().status &&
+              incoming().planId == existing().planId &&
+              incoming().planName == existing().planName &&
+              incoming().monthlyPriceInr == existing().monthlyPriceInr &&
+              incoming().trialEndsAtMs == existing().trialEndsAtMs &&
+              incoming().currentPeriodStartsAtMs == existing().currentPeriodStartsAtMs &&
+              incoming().currentPeriodEndsAtMs == existing().currentPeriodEndsAtMs &&
+              incoming().readOnlyEnforced == existing().readOnlyEnforced &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'billingEmail',
+                'gstNumber',
+                'lastStateChangeNote',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: Immutable Tenant Audit Logs
+      match /auditLogs/{logId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(logId) && (
+          (resource != null && (existing().ownerId == request.auth.uid || existing().actorId == request.auth.uid)) ||
+          isActiveWorkspaceMember(workspaceId) ||
+          isAdmin()
+        );
+        allow list: if isVerified() &&
+          isValidId(workspaceId) &&
+          existing().workspaceId == workspaceId && (
+            existing().ownerId == request.auth.uid ||
+            existing().actorId == request.auth.uid ||
+            isActiveWorkspaceMember(workspaceId) ||
+            isAdmin()
+          );
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(logId) &&
+          isValidAuditLog(incoming()) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().logId == logId &&
+          incoming().createdAt == request.time &&
+          (
+            incoming().ownerId == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+              incoming().ownerId == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId
+            )
+          ) &&
+          isWorkspaceWriter(workspaceId);
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Tenant-Isolated Operational Business Records
+      match /records/{recordId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(recordId) && (
+          (resource != null && existing().ownerId == request.auth.uid) ||
+          isActiveWorkspaceMember(workspaceId) ||
+          isAdmin()
+        );
+        // Tenant-Scoped Query Enforcer (Owner or Active Workspace Member)
+        allow list: if isVerified() &&
+          isValidId(workspaceId) &&
+          existing().workspaceId == workspaceId && (
+            existing().ownerId == request.auth.uid ||
+            isActiveWorkspaceMember(workspaceId) ||
+            isAdmin()
+          );
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(recordId) &&
+          isValidWorkspaceRecord(incoming()) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().recordId == recordId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (incoming().module != 'ai_usage_log' || isAdmin()) &&
+          (
+            incoming().ownerId == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+              incoming().ownerId == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId
+            )
+          ) &&
+          isWorkspaceWriter(workspaceId) &&
+          isWorkspaceWritable(workspaceId);
+
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(recordId) &&
+          isValidWorkspaceRecord(incoming()) &&
+          incoming().recordId == existing().recordId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().module == existing().module &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              existing().status != 'archived_locked' &&
+              existing().module != 'ai_usage_log' &&
+              incoming().module != 'ai_usage_log' &&
+              isWorkspaceWriter(workspaceId) &&
+              isWorkspaceWritable(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'code',
+                'title',
+                'subtitle',
+                'status',
+                'category',
+                'priority',
+                'amount',
+                'taxAmount',
+                'quantity',
+                'minThreshold',
+                'balance',
+                'partyName',
+                'partyEmail',
+                'referenceCode',
+                'dateIso',
+                'notes',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(recordId) &&
+          existing().module != 'ai_usage_log' &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          isWorkspaceWritable(workspaceId);
+      }
+      
+      // Subcollection: Project Memory
+      match /project_memory/{memoryId} {
+        allow read: if isVerified() && isActiveWorkspaceMember(workspaceId);
+        allow create, update: if isVerified() && isWorkspaceWriter(workspaceId) && isWorkspaceWritable(workspaceId) && isValidProjectMemory(incoming());
+        allow delete: if false;
+      }
+
+      // Subcollection: Project Ledger
+      match /project_ledger/{taskId} {
+        allow read: if isVerified() && isActiveWorkspaceMember(workspaceId);
+        allow create, update: if isVerified() && isWorkspaceWriter(workspaceId) && isWorkspaceWritable(workspaceId) && isValidProjectLedger(incoming());
+        allow delete: if false;
+      }
+
+      // Subcollection: Phase 4 Agentic Improvement Proposals
+      match /improvement_proposals/{proposalId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(proposalId) && (
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+        );
+        allow list: if isVerified() &&
+          isValidId(workspaceId) &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(proposalId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().id == proposalId &&
+          incoming().createdAt == request.time &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          isWorkspaceWritable(workspaceId);
+
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(proposalId) &&
+          incoming().id == existing().id &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceAdminOrOwner(workspaceId) &&
+          isWorkspaceWritable(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+        allow delete: if false;
+      }
+
+      // Subcollection: Phase 5 Autopilot Actions & Execution Governance
+      match /autopilot_actions/{actionId} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(actionId) && (
+          isActiveWorkspaceMember(workspaceId) || isAdmin()
+        );
+        allow list: if isVerified() && isValidId(workspaceId) && (
+          isActiveWorkspaceMember(workspaceId) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(actionId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().actionId == actionId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            // Autopilot can create actions (via server authority or trusted worker)
+            // but for client-side creation, only owners/admins can trigger internal/read-only
+            isWorkspaceAdminOrOwner(workspaceId)
+          ) &&
+          isWorkspaceWritable(workspaceId);
+
+        allow update: if isVerified() &&
+          isValidId(workspaceId) &&
+          isValidId(actionId) &&
+          incoming().actionId == existing().actionId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isWorkspaceWritable(workspaceId) && (
+            isAdmin() ||
+            (
+              // Sensitive actions REQUIRE owner approval (signed by owner UID)
+              (existing().type == 'sensitive_external' && incoming().status == 'Approved') ? (
+                isWorkspaceOwner(workspaceId) &&
+                incoming().approvedBy == request.auth.uid &&
+                incoming().approvedAt != null
+              ) : (
+                // Other status changes or non-sensitive actions
+                isWorkspaceAdminOrOwner(workspaceId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'retryCount', 'errorMessage', 'auditTrail', 'updatedAt', 'completedAt', 'executedAt', 'approvedBy', 'approvedAt'])
+              )
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}
+

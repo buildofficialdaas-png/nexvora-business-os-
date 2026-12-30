@@ -1,0 +1,10 @@
+# Never bake secrets or local artifacts into the image (vite build would inline VITE_* values).
+.env
+.env.*
+!.env.example
+*.local
+node_modules
+dist
+.git
+.firebase
+*.log

@@ -1,0 +1,871 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Isolated private profile for an authenticated NEXVORA user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the user.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name of the user.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile avatar URL.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "activeWorkspaceId": {
+          "type": "string",
+          "description": "Currently selected workspace ID for this user.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "firstTrialStartsAtMs": {
+          "type": "number",
+          "description": "Timestamp when the user account first started their evaluation trial."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "activeWorkspaceId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Multi-tenant business workspace root document with adaptive industry configuration and subscription state.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "description": "Unique tenant workspace identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the workspace owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Legal or operating name of the business.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "slug": {
+          "type": "string",
+          "description": "URL-safe tenant handle.",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "businessType": {
+          "type": "string",
+          "description": "Adaptive vertical classification for terminology and theme.",
+          "enum": [
+            "technology",
+            "retail",
+            "restaurant",
+            "fashion",
+            "manufacturing",
+            "professional_services"
+          ],
+          "maxLength": 40
+        },
+        "tagline": {
+          "type": "string",
+          "description": "Operating unit descriptor or division statement.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "currency": {
+          "type": "string",
+          "description": "Base accounting currency code.",
+          "enum": [
+            "INR",
+            "USD",
+            "EUR",
+            "GBP"
+          ],
+          "maxLength": 10
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "taxId": {
+          "type": "string",
+          "description": "GSTIN or business tax registration identifier.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "contactEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Primary business operations email.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "Business contact phone number.",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "address": {
+          "type": "string",
+          "description": "Registered physical address of the workspace.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "description": "Current subscription lifecycle status.",
+          "enum": [
+            "trial",
+            "active",
+            "past_due",
+            "cancelled",
+            "expired"
+          ],
+          "maxLength": 24
+        },
+        "planId": {
+          "type": "string",
+          "description": "Subscription plan identifier.",
+          "enum": [
+            "yuktara_monthly_289",
+            "yuktara_semi_annual_1489",
+            "yuktara_annual_2889",
+            "yuktara_standard_289"
+          ],
+          "maxLength": 40
+        },
+        "monthlyPriceInr": {
+          "type": "number",
+          "description": "Monthly recurring or effective price in INR."
+        },
+        "trialDays": {
+          "type": "number",
+          "description": "Standard trial allocation in days (20 or legacy 100)."
+        },
+        "trialStartsAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when the 100-day trial started."
+        },
+        "trialEndsAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when the 100-day trial expires."
+        },
+        "currentPeriodEndsAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when the active billing cycle ends."
+        },
+        "readOnlyMode": {
+          "type": "boolean",
+          "description": "True if workspace mutations are locked due to expiration or cancellation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "ownerId",
+        "name",
+        "slug",
+        "businessType",
+        "tagline",
+        "currency",
+        "timezone",
+        "taxId",
+        "contactEmail",
+        "contactPhone",
+        "address",
+        "subscriptionStatus",
+        "planId",
+        "monthlyPriceInr",
+        "trialDays",
+        "trialStartsAtMs",
+        "trialEndsAtMs",
+        "currentPeriodEndsAtMs",
+        "readOnlyMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Tenant-scoped RBAC membership record binding a user to a workspace role.",
+      "type": "object",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "description": "Membership document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Parent workspace ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the parent workspace owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "UID of the member user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Member display name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Member email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "description": "Assigned RBAC role within the tenant.",
+          "enum": [
+            "owner",
+            "admin",
+            "manager",
+            "staff",
+            "viewer"
+          ],
+          "maxLength": 20
+        },
+        "department": {
+          "type": "string",
+          "description": "Assigned operational unit or department.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "description": "Membership lifecycle status.",
+          "enum": [
+            "active",
+            "invited",
+            "suspended",
+            "revoked"
+          ],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "memberId",
+        "workspaceId",
+        "ownerId",
+        "userId",
+        "displayName",
+        "email",
+        "role",
+        "department",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionLedger": {
+      "title": "SubscriptionLedger",
+      "description": "Owner-only subscription and billing record governing the 100-day trial and ₹289/month plan.",
+      "type": "object",
+      "properties": {
+        "billingId": {
+          "type": "string",
+          "description": "Billing document identifier (e.g. subscription).",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Parent workspace ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Workspace owner UID with exclusive billing access.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "description": "Canonical plan ID.",
+          "enum": [
+            "yuktara_monthly_289",
+            "yuktara_semi_annual_1489",
+            "yuktara_annual_2889",
+            "yuktara_standard_289"
+          ],
+          "maxLength": 40
+        },
+        "planName": {
+          "type": "string",
+          "description": "Human-readable plan title.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "monthlyPriceInr": {
+          "type": "number",
+          "description": "Monthly or effective fee in INR."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Billing currency.",
+          "enum": [
+            "INR"
+          ],
+          "maxLength": 10
+        },
+        "trialDays": {
+          "type": "number",
+          "description": "Trial duration in days (20 or legacy 100)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Subscription lifecycle state.",
+          "enum": [
+            "trial",
+            "active",
+            "past_due",
+            "cancelled",
+            "expired"
+          ],
+          "maxLength": 24
+        },
+        "trialStartsAtMs": {
+          "type": "number",
+          "description": "Trial start epoch milliseconds."
+        },
+        "trialEndsAtMs": {
+          "type": "number",
+          "description": "Trial expiration epoch milliseconds."
+        },
+        "currentPeriodStartsAtMs": {
+          "type": "number",
+          "description": "Current cycle start epoch milliseconds."
+        },
+        "currentPeriodEndsAtMs": {
+          "type": "number",
+          "description": "Current cycle end epoch milliseconds."
+        },
+        "readOnlyEnforced": {
+          "type": "boolean",
+          "description": "Whether read-only mode is enforced across the tenant."
+        },
+        "billingEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner billing invoice email.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "gstNumber": {
+          "type": "string",
+          "description": "Optional GSTIN for tax invoices.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "lastStateChangeNote": {
+          "type": "string",
+          "description": "Audit note for the most recent subscription state change.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "billingId",
+        "workspaceId",
+        "ownerId",
+        "planId",
+        "planName",
+        "monthlyPriceInr",
+        "currency",
+        "trialDays",
+        "status",
+        "trialStartsAtMs",
+        "trialEndsAtMs",
+        "currentPeriodStartsAtMs",
+        "currentPeriodEndsAtMs",
+        "readOnlyEnforced",
+        "billingEmail",
+        "gstNumber",
+        "lastStateChangeNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable tenant-isolated audit log entry recording security, RBAC, workspace, and billing events.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "Unique audit log ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Parent workspace ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the workspace owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "description": "UID of the user who performed the action.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the actor.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "description": "RBAC role of the actor at event time.",
+          "enum": [
+            "owner",
+            "admin",
+            "manager",
+            "staff",
+            "viewer"
+          ],
+          "maxLength": 20
+        },
+        "category": {
+          "type": "string",
+          "description": "Domain category of the audit event.",
+          "enum": [
+            "auth",
+            "workspace",
+            "subscription",
+            "rbac",
+            "security",
+            "settings"
+          ],
+          "maxLength": 30
+        },
+        "action": {
+          "type": "string",
+          "description": "Machine-readable action key (e.g. workspace.created).",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "targetType": {
+          "type": "string",
+          "description": "Entity type affected.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Identifier of the target resource.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable audit description.",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "severity": {
+          "type": "string",
+          "description": "Event severity classification.",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp of the event."
+        }
+      },
+      "required": [
+        "logId",
+        "workspaceId",
+        "ownerId",
+        "actorId",
+        "actorName",
+        "actorRole",
+        "category",
+        "action",
+        "targetType",
+        "targetId",
+        "summary",
+        "severity",
+        "createdAt"
+      ]
+    },
+    "WorkspaceRecord": {
+      "title": "WorkspaceRecord",
+      "description": "Tenant-isolated operational business record across CRM, Inventory, Sales, POS, Invoicing, Purchasing, Accounting, HR, Projects, Documents, Helpdesk, Notifications, and Automation.",
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "description": "Unique record ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Parent tenant workspace ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Workspace owner UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "module": {
+          "type": "string",
+          "description": "Operational ERP domain module.",
+          "enum": [
+            "customer",
+            "lead",
+            "product",
+            "stock_movement",
+            "quotation",
+            "sales_order",
+            "invoice",
+            "recurring_schedule",
+            "pos_receipt",
+            "vendor",
+            "purchase_order",
+            "grn",
+            "vendor_bill",
+            "expense",
+            "journal_entry",
+            "employee",
+            "attendance",
+            "leave_request",
+            "project",
+            "task",
+            "document",
+            "support_ticket",
+            "notification",
+            "automation_rule",
+            "bom",
+            "production_order",
+            "work_order",
+            "calendar_event",
+            "business_activity",
+            "campaign",
+            "campaign_audience",
+            "campaign_activity",
+            "storefront_listing",
+            "online_order",
+            "company_asset",
+            "asset_maintenance"
+          ],
+          "maxLength": 40
+        },
+        "code": {
+          "type": "string",
+          "description": "Document or SKU reference code.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "description": "Primary title or entity name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Secondary descriptor, SKU spec, or account code.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the record.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "description": "Category, warehouse, department, or frequency.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "priority": {
+          "type": "string",
+          "description": "Priority level, tier, or 3-way match status.",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "amount": {
+          "type": "number",
+          "description": "Primary financial amount, selling price, or debit value."
+        },
+        "taxAmount": {
+          "type": "number",
+          "description": "GST/tax amount, unit cost, or credit value."
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Stock quantity, line item count, or hours."
+        },
+        "minThreshold": {
+          "type": "number",
+          "description": "Low-stock alert threshold, deal probability %, or task progress %."
+        },
+        "balance": {
+          "type": "number",
+          "description": "Outstanding balance, due amount, or remaining leave balance."
+        },
+        "partyName": {
+          "type": "string",
+          "description": "Counterparty customer, vendor, or employee name.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "partyEmail": {
+          "type": "string",
+          "description": "Counterparty email or phone.",
+          "minLength": 0,
+          "maxLength": 254
+        },
+        "referenceCode": {
+          "type": "string",
+          "description": "Linked PO, SO, Invoice, Warehouse, or Batch code.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "Effective, due, or expiry date in YYYY-MM-DD format.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "description": "Operational notes, BOM component manifest, line summary, or journal legs.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "recordId",
+        "workspaceId",
+        "ownerId",
+        "module",
+        "code",
+        "title",
+        "subtitle",
+        "status",
+        "category",
+        "priority",
+        "amount",
+        "taxAmount",
+        "quantity",
+        "minThreshold",
+        "balance",
+        "partyName",
+        "partyEmail",
+        "referenceCode",
+        "dateIso",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AutopilotAction": {
+      "title": "AutopilotAction",
+      "description": "Tracked business task executed by the Autopilot with governance and verification.",
+      "type": "object",
+      "properties": {
+        "actionId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "proposalId": { "type": "string" },
+        "type": { "enum": ["read_only_analysis", "reversible_internal", "sensitive_external"] },
+        "status": { "enum": ["Pending", "Needs Approval", "Approved", "Rejected", "Running", "Completed", "Failed", "Cancelled"] },
+        "targetModule": { "type": "string" },
+        "targetRecordId": { "type": "string" },
+        "actionKey": { "type": "string" },
+        "payload": { "type": "object" },
+        "evidence": { "type": "string" },
+        "verificationCriteria": {
+          "type": "object",
+          "properties": {
+            "module": { "type": "string" },
+            "recordId": { "type": "string" },
+            "field": { "type": "string" },
+            "expectedValue": { "type": "any" }
+          }
+        },
+        "retryCount": { "type": "number" },
+        "maxRetries": { "type": "number" },
+        "errorMessage": { "type": "string" },
+        "approvedBy": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "executedAt": { "type": "string" },
+        "completedAt": { "type": "string" },
+        "auditTrail": { "type": "array" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["actionId", "workspaceId", "proposalId", "type", "status", "targetModule", "actionKey", "payload", "evidence", "verificationCriteria", "retryCount", "maxRetries", "auditTrail", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user profile documents isolated per authenticated user."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": "Workspace",
+      "description": "Multi-tenant business workspace root documents."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": "WorkspaceMember",
+      "description": "RBAC membership records scoped to a tenant workspace."
+    },
+    "/workspaces/{workspaceId}/billing/{billingId}": {
+      "schema": "SubscriptionLedger",
+      "description": "Owner-only subscription and billing lifecycle records."
+    },
+    "/workspaces/{workspaceId}/auditLogs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Immutable tenant-scoped audit trail documents."
+    },
+    "/workspaces/{workspaceId}/records/{recordId}": {
+      "schema": "WorkspaceRecord",
+      "description": "Tenant-isolated operational business records across all Nexvora modules."
+    },
+    "/workspaces/{workspaceId}/improvement_proposals/{proposalId}": {
+      "schema": "object",
+      "description": "Phase 4 Agentic Improvement Proposals."
+    },
+    "/workspaces/{workspaceId}/autopilot_actions/{actionId}": {
+      "schema": "AutopilotAction",
+      "description": "Phase 5 Autopilot Actions & Execution Governance."
+    },
+    "/test/{docId}": {
+      "schema": "object",
+      "description": "Public read health check collection for testing connection status."
+    }
+  }
+}
