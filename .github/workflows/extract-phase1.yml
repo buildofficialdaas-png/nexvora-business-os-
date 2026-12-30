@@ -1,0 +1,79 @@
+name: Extract verified Phase 1 archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: true
+      - name: Extract archive into repository root
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          import zipfile
+
+          repo = Path.cwd()
+          archive = repo / "Nexvora_phase1_verified.zip"
+          staging = repo / ".phase1-extract"
+          staging.mkdir()
+
+          with zipfile.ZipFile(archive) as bundle:
+              for item in bundle.infolist():
+                  name = Path(item.filename)
+                  if name.is_absolute() or ".." in name.parts:
+                      raise RuntimeError(f"Unsafe archive entry: {item.filename}")
+                  target = (staging / name).resolve()
+                  if not target.is_relative_to(staging.resolve()):
+                      raise RuntimeError(f"Unsafe archive entry: {item.filename}")
+              bundle.extractall(staging)
+
+          manifests = list(staging.rglob("package.json"))
+          if len(manifests) != 1:
+              raise RuntimeError(f"Expected one package.json, found {len(manifests)}")
+          source = manifests[0].parent
+          required = ("package.json", "server.ts", "firestore.rules", "src", "public")
+          missing = [name for name in required if not (source / name).exists()]
+          if missing:
+              raise RuntimeError(f"Archive is missing required Phase 1 paths: {missing}")
+
+          for item in source.iterdir():
+              destination = repo / item.name
+              if destination.exists() and destination.is_dir() and item.is_dir():
+                  shutil.copytree(item, destination, dirs_exist_ok=True)
+              else:
+                  if destination.exists() or destination.is_symlink():
+                      if destination.is_dir() and not destination.is_symlink():
+                          shutil.rmtree(destination)
+                      else:
+                          destination.unlink()
+                  if item.is_dir():
+                      shutil.copytree(item, destination)
+                  else:
+                      shutil.copy2(item, destination)
+
+          for name in required:
+              if not (repo / name).exists():
+                  raise RuntimeError(f"Extraction did not produce required path: {name}")
+          print("Verified Phase 1 paths:", ", ".join(required))
+          PY
+      - name: Commit extracted files and remove temporary artifacts
+        run: |
+          rm -rf .phase1-extract
+          rm Nexvora_phase1_verified.zip
+          git rm .github/workflows/extract-phase1.yml
+          git add -A
+          git diff --cached --quiet && { echo "No extracted changes to commit"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Extract verified Phase 1 project files"
+          git push origin HEAD:main
